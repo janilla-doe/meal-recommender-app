@@ -2,7 +2,10 @@
 
 Loads only small aggregated files from app/data; never NDNS respondent data.
 """
+import copy
 import json
+import re
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
@@ -56,6 +59,110 @@ PORTION = {  # group: (grams per portion, household unit)
     "Breakfast cereals, with added sugar": (30, "bowl"), "Breakfast cereals, porridge style, no added sugar": (40, "bowl of oats"),
     "Semi-skimmed milk (1.8% fat)": (200, "glass"), "Eggs": (60, "egg"),
 }
+# What one portion looks like, by food type (British Nutrition Foundation and NHS Eatwell portion guides).
+# group name pattern first, then food type; (grams, unit, what it looks like)
+PORTION_BY_NAME = [
+    (r"soup", (250, "bowl", "1 medium bowl, about a mug and a half")),
+    (r"cheese", (30, "portion", "a piece about the size of a matchbox")),
+    (r"yogurt|yoghurt|fromage", (125, "pot", "1 small pot")),
+    (r"milk", (200, "glass", "1 glass or a mug")),
+    (r"butter|spread|margarine|\boils?\b", (10, "portion", "about 2 level teaspoons")),
+    (r"porridge", (40, "bowl", "4 tablespoons of dry oats")),
+    (r"beans|lentil|chickpea|pulse", (80, "portion", "3 heaped tablespoons")),
+    (r"juice|smoothie", (150, "glass", "1 small glass")),
+    (r"tea, coffee", (250, "mug", "")),
+]
+PORTION_BY_TYPE = {
+    "Fruit": (80, "portion", "1 apple, banana or orange, or a handful of grapes or berries"),
+    "Vegetables": (80, "portion", "3 heaped tablespoons of cooked veg, or a cereal bowl of salad"),
+    "Potatoes": (150, "portion", "1 potato about the size of your fist"),
+    "Bread": (36, "slice", "1 medium slice"),
+    "Sandwiches": (180, "sandwich", "1 sandwich made with 2 slices of bread"),
+    "Breakfast cereals": (30, "bowl", "3 tablespoons, a small bowl"),
+    "Rice, pasta and grains": (180, "portion", "about a mug of cooked rice or pasta"),
+    "Red and processed meat": (90, "portion", "a piece the size of your palm, or 3 slices of ham"),
+    "Poultry": (100, "portion", "1 small chicken breast, the size of your palm"),
+    "Fish": (100, "portion", "1 fillet or 1 small tin"),
+    "Pies, burgers and sausages": (100, "portion", "2 sausages, 1 burger or a small slice of pie"),
+    "Eggs": (60, "egg", "1 medium egg"),
+    "Nuts, seeds and meat alternatives": (30, "handful", "a small handful"),
+    "Dairy": (150, "portion", "1 glass of milk or 1 pot of yogurt"),
+    "Fats, sauces and condiments": (15, "tablespoon", ""),
+    "Sweet foods": (30, "portion", "2 biscuits, a small slice of cake or a small bar"),
+    "Savoury snacks": (25, "bag", "1 small bag of crisps"),
+    "Drinks": (250, "glass", "1 medium glass or can"),
+    "Pizza": (150, "portion", "about 2 slices of a medium pizza"),
+}
+_TYPE_OF = {}          # filled in by Model: group -> food type
+
+# What is in mixed foods, in plain words (name pattern, text)
+WHATS_IN = [
+    (r"soup", "Vegetable soup: 1 onion, 2 carrots, a handful of red lentils, 1 stock cube and water. "
+              "Simmer for 20 minutes, then blend. A tin or carton of soup is fine too; pick a lower salt one."),
+    (r"other vegetables|^vegetables", "Any vegetables you like: carrots, peas, sweetcorn, broccoli, cabbage, onions, "
+              "peppers or salad. Fresh, frozen and tinned all count."),
+    (r"vegetables and vegetable products and dishes|vegetable products and dishes|vegetable dish",
+              "Any cooked vegetable dish: a vegetable curry, a stir fry, a bean chilli, or mixed veg with a little oil. "
+              "Frozen mixed veg makes this quick and cheap."),
+    (r"^fresh and frozen fruits|^fruit$|canned fruit", "Any fruit you like: apples, bananas, oranges, grapes or berries. Fresh, frozen or tinned in juice all count."),
+    (r"sandwiches, meat", "2 slices of bread (wholemeal if you can) with ham, chicken or turkey, and some salad."),
+    (r"sandwiches, egg|sandwiches, cheese", "2 slices of bread (wholemeal if you can) with egg mayo or cheese, and some salad."),
+    (r"sandwich", "2 slices of bread with a filling you like, such as tuna, chicken, egg or cheese, and some salad."),
+    (r"pasta.*dish|rice.*dish|dishes.*pasta|dishes.*rice", "A pasta or rice dish, for example spaghetti bolognese, "
+              "a pasta bake, or rice with a curry or stir fry."),
+    (r"beans|pulse|lentil", "Baked beans, kidney beans, chickpeas or lentils. Tinned is cheap and quick."),
+    (r"porridge", "Porridge oats made with milk or water. Add fruit instead of sugar."),
+    (r"cereal", "A breakfast cereal with milk. Wholegrain ones with less sugar are best."),
+    (r"oily fish", "Salmon, mackerel, sardines or pilchards. Tinned is cheap and counts."),
+    (r"dish", "A cooked dish of this kind, homemade or ready made."),
+]
+
+
+def portion_of(group):
+    """(grams, unit, what it looks like) for one portion of a food group, or None."""
+    name, kind = group.lower(), _TYPE_OF.get(group)
+    by_name = None
+    if kind not in ("Sandwiches", "Pizza", "Pies, burgers and sausages"):
+        by_name = next((val for pat, val in PORTION_BY_NAME if re.search(pat, name)), None)
+    by_type = PORTION_BY_TYPE.get(kind)
+    if group in PORTION:
+        g_, unit = PORTION[group]
+        look = next((h[2] for h in (by_name, by_type) if h and h[0] == g_), "")
+        return g_, unit, look
+    return by_name or by_type
+
+
+def weight_unit(group):
+    """Drinks are measured in ml, everything else in g."""
+    return "ml" if (_TYPE_OF.get(group) == "Drinks" or re.search(r"milk\b|juice|smoothie", group.lower())) \
+        and not re.search(r"chocolate|cheese|yogurt", group.lower()) else "g"
+
+
+def plural(unit):
+    first, _, rest = unit.partition(" of ")
+    words = first.split(" ")
+    w = words[-1]
+    words[-1] = w + ("es" if w.endswith(("ss", "sh", "ch", "potato", "tomato")) else "s")
+    return " ".join(words) + (f" of {rest}" if rest else "")
+
+
+def portion_hint(group):
+    """Plain words for one portion, e.g. '1 portion is about 80 g: 1 apple, banana or orange'."""
+    p = portion_of(group)
+    if not p:
+        return ""
+    g_, unit, look = p
+    return f"1 {unit} is about {g_} {weight_unit(group)}" + (f": {look}" if look else "")
+
+
+def whats_in(group):
+    name = group.lower()
+    for pat, text in WHATS_IN:
+        if re.search(pat, name):
+            return text
+    return None
+
+
 PLAIN = {"Fibre 30 g": ("Enough fibre", "30 g a day keeps you fuller for longer and your gut healthy"),
          "Free sugars under 5%": ("Less added sugar", "sugar added to food and drinks, kept low for teeth and weight"),
          "Saturated fat under 11%": ("Less saturated fat", "the fat in butter, cheese and meat, kept low for your heart"),
@@ -99,14 +206,16 @@ def friendly(group):
 
 
 def amount_text(group, grams):
-    g_, unit = PORTION.get(group, (None, None))
-    if g_:
+    """Amount in portions people understand, with the weight in grams, e.g. '1 portion (80 g)'."""
+    p = portion_of(group)
+    if p:
+        g_, unit = p[0], p[1]
         n = round(abs(grams) / g_ * 2) / 2
         if n < 0.5:
-            return f"a little ({abs(grams):.0f} g)"
-        n_txt = f"{n:g}"
-        return f"{n_txt} {unit}{'s' if n > 1 else ''} ({abs(grams):.0f} g)"
-    return f"{abs(grams):.0f} g"
+            return f"a little ({abs(grams):.0f} {weight_unit(group)})"
+        n_txt = f"{int(n)}" if n == int(n) else (f"{int(n)}½" if n > 1 else "½")
+        return f"{n_txt} {plural(unit) if n > 1 else unit} ({abs(grams):.0f} {weight_unit(group)})"
+    return f"{abs(grams):.0f} {weight_unit(group)}"
 
 
 # Approximate equivalised disposable income cut offs (GBP a year) for income thirds.
@@ -144,8 +253,10 @@ def income_tertile(monthly_take_home, adults, children):
 
 class Model:
     def __init__(self):
-        self.G, self.S, self.PRODUCTS, self.OCC = load()
+        G, S, self.PRODUCTS, self.OCC = load()
+        self.G, self.S = G.copy(), copy.deepcopy(S)   # copies, so added price columns never touch the cache
         G = self.G
+        _TYPE_OF.update(G["component"].to_dict())
         self.groups = list(G.index)
         self.m = len(self.groups)
         c = lambda n: G[n].values
@@ -166,6 +277,57 @@ class Model:
         pork = name.str.contains(r"pork|bacon|ham|sausage|gammon", case=False).values
         self.EXCLUDE = {"No restrictions": np.zeros(self.m, bool), "Vegetarian": meat_fish,
                         "Pescatarian": meat_fish & ~fish, "No pork": pork}
+        self._setup_inflation()
+
+    # ------------------------------------------------------------ inflation
+    @staticmethod
+    def _label_date(label):
+        months = ["january", "february", "march", "april", "may", "june", "july", "august",
+                  "september", "october", "november", "december"]
+        y = int(re.search(r"(19|20)\d{2}", label).group(0))
+        m = next((i + 1 for i, n in enumerate(months) if n in label.lower()), 1)
+        return date(y, m, 1)
+
+    def _setup_inflation(self, today=None):
+        """Food inflation from the app's own ONS prices, used to roll the latest prices forward to today.
+
+        Each food group gets its own yearly rate from the two latest price points (B to C):
+            r_j = (p_C,j / p_B,j) ** (1 / years) - 1
+        and the whole basket rate is the same sum weighted by the usual day:
+            r = (sum w_j p_C,j / sum w_j p_B,j) ** (1 / years) - 1
+        If settings.json has "food_inflation_pct" (for example the latest ONS CPI food figure), each
+        group's rate is shifted so the basket rate matches it, keeping the differences between foods.
+        Prices today:  p_T,j = p_C,j * (1 + r_j) ** t, with t the years since the latest prices.
+        The typical budget for each income band rises by the same basket factor, so a household keeps
+        spending the same amount in real terms; a budget the user types in is never changed.
+        """
+        lab = self.S["scenario_labels"]
+        self.price_date = self._label_date(lab["C"])
+        years = max((self._label_date(lab["C"]) - self._label_date(lab["B"])).days / 365.25, 0.5)
+        pB, pC, w = self.G["price_B"].values, self.G["price_C"].values, self.AVG
+        basket = float((w @ pC) / max(w @ pB, 1e-9)) ** (1 / years) - 1
+        ok = (pB > 0) & (pC > 0)
+        rate = np.where(ok, (np.where(ok, pC, 1) / np.where(ok, pB, 1)) ** (1 / years) - 1, basket)
+        rate = np.clip(rate, -0.05, 0.25)
+        if self.S.get("food_inflation_pct") is not None:
+            target = float(self.S["food_inflation_pct"]) / 100
+            rate = np.clip(rate + target - basket, -0.05, 0.30)
+            basket = target
+        self.rate, self.basket_rate = rate, float(basket)
+        today = today or date.today()
+        self.years_on = max((today - self.price_date).days / 365.25, 0.0)
+        self.G["price_T"] = pC * (1 + rate) ** self.years_on
+        self.budget_factor = float((w @ self.G["price_T"].values) / max(w @ pC, 1e-9))
+        self.S["budgets"]["T"] = {k: round(v * self.budget_factor, 2) for k, v in self.S["budgets"]["C"].items()}
+        self.S["scenario_labels"]["T"] = f"Today, {today:%B %Y} (estimated)"
+
+    def price_rise(self, pct):
+        """A 'what if' scenario: today's prices plus pct %, with every budget left where it is."""
+        key = f"T+{pct}"
+        if f"price_{key}" not in self.G:
+            self.G[f"price_{key}"] = self.G["price_T"].values * (1 + pct / 100)
+            self.S["budgets"][key] = dict(self.S["budgets"]["T"])
+        return key
 
     # ------------------------------------------------------------ helpers
     def price(self, scenario):

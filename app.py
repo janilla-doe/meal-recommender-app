@@ -10,14 +10,16 @@ import pandas as pd
 import streamlit as st
 
 import db
-from model import (DIETS, FOOD_CHOICES, INCOME_TERTILE_CUTS, OCCASION_ORDER, PLAIN, TARGETS, UK_ALLERGENS, Model,
-                   amount_text, friendly, income_tertile)
+from model import (DIETS, FOOD_CHOICES, HIDE_IN_MEALS, INCOME_TERTILE_CUTS, OCCASION_ORDER, PLAIN, TARGETS, UK_ALLERGENS, Model,
+                   amount_text, friendly, income_tertile, portion_hint, whats_in)
 
 st.set_page_config(page_title="Welcome", page_icon="🥕", layout="centered", initial_sidebar_state="collapsed")
 
 M = Model()
 SC_LABEL = M.S["scenario_labels"]
 BANDS = ["Lower", "Middle", "Higher"]
+FOOD_MATCH = ["Yes, I mostly eat foods like these", "Partly, I eat some of these and some other foods",
+              "No, I mostly eat other foods (for example dishes from my home country)"]
 MEAL_ICON = {"Early snack": "🌅", "Breakfast": "🍳", "Morning snack": "☕", "Lunch": "🥪",
              "Afternoon snack": "🍎", "Evening meal": "🍲", "Late snack": "🌙"}
 ss = st.session_state
@@ -79,6 +81,30 @@ div[data-baseweb="input"], div[data-baseweb="select"] > div {border-radius: 12px
 .swipe-count {text-align: center; color: #6b756b; font-size: .9rem;}
 .idea {background: #FFF8E1; border-radius: 12px; padding: .45rem .7rem; margin-top: .5rem; font-size: .92rem;}
 .faq b {color: #1B5E20;}
+.item .hint {color: #8a948a; font-size: .82rem; line-height: 1.25;}
+.card details {margin-top: .35rem;} .card details summary {cursor: pointer; color: #2E7D32; font-weight: 700; font-size: .9rem;}
+.card details p {margin: .35rem 0 0; font-size: .9rem; color: #3d463d;}
+div[class*="st-key-meal_"] {background: #fff; border: 1px solid #E3ECE3; border-radius: 18px; padding: 1rem 1.15rem;
+    margin: .55rem 0; box-shadow: 0 2px 10px rgba(27, 94, 32, .06); gap: .4rem !important;}
+div[class*="st-key-meal_"] .item {border-bottom: none; padding: .2rem 0 0;}
+div[class*="st-key-meal_"] [data-testid="stMarkdown"], div[class*="st-key-meal_"] [data-testid="stMarkdownContainer"],
+div[class*="st-key-meal_"] [data-testid="stMarkdownContainer"] > div {margin-bottom: 0 !important;}
+div[class*="st-key-meal_"] [data-testid="stElementContainer"] {margin: 0 !important;}
+div[class*="st-key-meal_"] .stButton {margin: 0 0 .2rem 2.7rem;}
+div[class*="st-key-meal_"] .stButton button {padding: .1rem .7rem !important; min-height: 0 !important; color: #2E7D32 !important;
+    background: #F1F8E9 !important; border-radius: 999px !important; font-weight: 700 !important; font-size: .88rem !important;}
+div[class*="st-key-meal_"] div[class*="st-key-recipe_"] .stButton, div[class*="st-key-meal_"] .stButton:has(div[class*="st-key-recipe_"]) {margin-left: .7rem;}
+div[class*="st-key-meal_"] div[class*="st-key-recipe_"] .stButton button, div[class*="st-key-meal_"] div[class*="st-key-recipe_"] button {
+    background: #FFE9A8 !important; color: #6D5200 !important;}
+.item .price {font-weight: 800; color: #1B5E20; white-space: nowrap; font-size: .95rem; align-self: flex-start; padding-top: .1rem;}
+.meal-total {display: flex; justify-content: space-between; font-weight: 800; color: #1B5E20; border-top: 1px solid #E3ECE3;
+    padding-top: .45rem; margin-top: .2rem;}
+.meal-total.big {font-size: 1.15rem; border-top: none; padding-top: 0;}
+.tip {background: #FFF8E1; border: 1px solid #FFE9A8; border-radius: 16px; padding: .75rem 1rem; margin: .2rem 0 .8rem; font-size: .97rem;}
+.pop-title {font-size: 1.25rem; font-weight: 800; color: #1B5E20; margin-bottom: .5rem;}
+.pop-head {font-weight: 800; margin-top: .7rem; color: #1B5E20;}
+.pop-body {font-size: 1rem; line-height: 1.5;}
+.how {background: #F1F8E9; border-radius: 14px; padding: .7rem .9rem; font-size: .93rem; margin-bottom: .8rem;}
 div[role="radiogroup"] {gap: .35rem; flex-wrap: wrap;}
 div[role="radiogroup"] label {background: #F1F8E9; border-radius: 999px; padding: .35rem .85rem !important; margin: 0 !important;}
 div[role="radiogroup"] label:has(input:checked) {background: #2E7D32;} div[role="radiogroup"] label:has(input:checked) p {color: #fff !important;}
@@ -131,7 +157,7 @@ def avg_portions(group, grams, fallback):
 
 def default_profile():
     return {"age": 30, "adults": 1, "children": 0, "income_known": False, "tertile": 1,
-            "weekly_spend": None, "scenario": "C", "diet": "No restrictions", "allergens": [], "dislikes": [],
+            "weekly_spend": None, "scenario": "T", "diet": "No restrictions", "allergens": [], "dislikes": [],
             "loves": [], "meals_per_day": 3,
             "sliders": {"fruit": half(avg_portions("Fresh and frozen fruits", 80, 1), 6),
                         "veg": half(avg_portions("Other vegetables", 80, 1), 6),
@@ -227,10 +253,26 @@ if ss.page == "auth":
                         st.error(str(e))
     st.stop()
 
+# ======================================================================= screened out (foods do not match)
+if ss.page == "not_for_you":
+    st.title("Thank you 💚")
+    html('<div class="card">Thank you for your time and interest.<br><br>This study is for women who mostly eat everyday UK '
+         'foods, like the ones listed in the app. The app can only plan meals with those foods, so it would not give you '
+         'useful suggestions, and we won\'t ask you anything more.<br><br><span class="muted">Nothing else about you is used '
+         'in the study. If you picked the wrong answer by mistake, you can go back and change it.</span></div>')
+    c1, c2 = st.columns(2)
+    if c1.button("Go back", width="stretch"):
+        ss.page, ss.step = "survey", 1
+        st.rerun()
+    if c2.button("Finish", type="primary", width="stretch"):
+        ss.user_id, ss.profile, ss.plan, ss.guest = None, None, None, False
+        go("welcome")
+    st.stop()
+
 # ======================================================================= set up (4 steps)
 if ss.page == "survey":
     p = ss.profile or default_profile()
-    p["scenario"] = "C"      # always the latest prices
+    p["scenario"] = "T"      # always the latest prices, rolled forward to today for food inflation
     if isinstance(p.get("age"), str):            # profiles saved by an older version
         p["age"] = 30 if p["age"] == "19 to 50" else 55
     titles = ["About you", "Your money", "Your food", "A usual day"]
@@ -245,9 +287,19 @@ if ss.page == "survey":
             p["adults"] = int(c1.number_input("Adults at home (including you)", 1, 8, int(p["adults"])))
             p["children"] = int(c2.number_input("Children under 14", 0, 8, int(p["children"])))
             p["meals_per_day"] = st.slider("How many times do you usually eat a day, including snacks?", 2, 6, int(p["meals_per_day"]))
+            st.markdown("**Do the foods in this app match what you usually eat?**")
+            st.caption("The app plans with everyday UK foods: bread, cereal, potatoes, rice and pasta, meat, chicken, fish, eggs, "
+                       "milk, yogurt and cheese, fruit and veg, beans, soup, sandwiches, biscuits, crisps and drinks.")
+            p["food_match"] = st.radio("Do the foods match", FOOD_MATCH, index=FOOD_MATCH.index(p.get("food_match", FOOD_MATCH[0])),
+                                       label_visibility="collapsed")
             if st.form_submit_button("Next", type="primary", width="stretch"):
                 if not 19 <= p["age"] <= 64:
                     st.error("Sorry, this prototype is designed for women aged 19 to 64, the group the model was built from.")
+                elif p["food_match"] == FOOD_MATCH[2]:
+                    ss.profile = p
+                    if is_account():
+                        db.save_profile(ss.user_id, p)
+                    go("not_for_you")
                 else:
                     ss.profile, ss.step = p, 2
                     st.rerun()
@@ -328,7 +380,7 @@ if ss.page == "survey":
 import streamlit.components.v1 as components
 
 p = ss.profile or default_profile()
-p["scenario"] = "C"          # always the latest prices
+p["scenario"] = "T"          # always the latest prices, rolled forward to today for food inflation
 p.setdefault("liked_groups", [])
 p.setdefault("excluded_groups", [])
 if isinstance(p.get("age"), str):
@@ -387,6 +439,100 @@ def meal_idea(items, day=None):
     if not matches:
         return None
     return matches[(day.toordinal() if day else 0) % len(matches)]
+
+
+RECIPES = {  # idea: (what you need, how to make it); simple, cheap, about 2 servings
+    "Jacket potato with beans or veg": ("2 potatoes, 1 tin of baked beans (reduced salt and sugar) or frozen mixed veg, a little cheese if you like.",
+                                        "Prick the potatoes and microwave for 8 to 10 minutes, or bake for an hour at 200°C. Heat the beans or veg and spoon on top."),
+    "Porridge or cereal topped with fruit": ("40 g porridge oats (or a bowl of cereal), 200 ml milk or water, 1 banana or a handful of berries.",
+                                             "Heat the oats and milk for 2 to 3 minutes, stirring. Slice the fruit on top instead of sugar."),
+    "Eggs on wholemeal toast": ("2 eggs, 2 slices of wholemeal bread, a few cherry tomatoes if you like.",
+                                "Boil, poach or scramble the eggs. Toast the bread and put the eggs on top."),
+    "Sardines or mackerel on toast": ("1 tin of sardines or mackerel in tomato sauce, 2 slices of wholemeal bread.",
+                                      "Toast the bread, heat the fish in a pan or microwave, and spoon it on top. Add black pepper."),
+    "Pasta or rice with a tomato and veg sauce": ("150 g pasta or rice, 1 tin of chopped tomatoes, 1 onion, 2 handfuls of frozen mixed veg, dried herbs.",
+                                                  "Cook the pasta or rice. Fry the chopped onion in a little oil, add the tomatoes, veg and herbs, "
+                                                  "simmer for 10 minutes, then stir through."),
+    "Chicken and veg traybake": ("2 chicken thighs or 1 breast, 2 potatoes, 1 onion, 1 pepper, 2 carrots, 1 tablespoon of oil, dried herbs.",
+                                 "Chop everything, mix with the oil and herbs on a tray, and roast at 200°C for 35 to 40 minutes until the chicken is cooked through."),
+    "Soup with a wholemeal roll": ("1 onion, 2 carrots, a handful of red lentils, 1 low salt stock cube, 700 ml water, 2 wholemeal rolls.",
+                                   "Fry the chopped onion and carrot for 5 minutes, add the lentils, stock and water, simmer for 20 minutes, blend, "
+                                   "and serve with the rolls."),
+    "Fish with potatoes and peas": ("2 fish fillets (fresh or frozen), 3 potatoes, 2 handfuls of frozen peas.",
+                                    "Boil the potatoes for 15 to 20 minutes. Bake the fish at 200°C for 15 to 20 minutes. Boil the peas for 3 minutes."),
+    "Cheese and salad sandwich on wholemeal": ("2 slices of wholemeal bread, a matchbox size piece of cheese, lettuce, tomato and cucumber.",
+                                               "Slice the cheese and salad and put them between the bread."),
+}
+PORTION_GUIDE = [("🍎 Fruit", "80 g", "1 apple, banana or orange, or a handful of berries"),
+                 ("🥦 Vegetables", "80 g", "3 heaped tablespoons cooked, or a cereal bowl of salad"),
+                 ("🥔 Potatoes", "150 g", "1 potato the size of your fist"),
+                 ("🍝 Rice or pasta (cooked)", "180 g", "about a mug full"),
+                 ("🍞 Bread", "36 g", "1 medium slice"),
+                 ("🥣 Cereal or oats", "30 to 40 g", "3 to 4 tablespoons"),
+                 ("🍗 Meat or chicken", "90 to 100 g", "the size of your palm"),
+                 ("🐟 Fish", "100 g", "1 fillet or a small tin"),
+                 ("🥚 Eggs", "60 g", "1 medium egg"),
+                 ("🫘 Beans or lentils", "80 g", "3 heaped tablespoons"),
+                 ("🥛 Milk", "200 ml", "1 glass"),
+                 ("🥛 Yogurt", "125 g", "1 small pot"),
+                 ("🧀 Cheese", "30 g", "a matchbox size piece"),
+                 ("🍲 Soup", "250 g", "1 medium bowl"),
+                 ("🍪 Biscuits or cake", "30 g", "2 biscuits or a small slice")]
+
+
+@st.dialog("What is in it?")
+def whats_in_popup(name, icon, text):
+    html(f'<div class="pop-title">{icon} {escape(name)}</div><div class="pop-body">{escape(text)}</div>')
+    if st.button("Close", type="primary", width="stretch", key="close_in"):
+        st.rerun()
+
+
+@st.dialog("How to make it")
+def recipe_popup(idea, ing, how):
+    html(f'<div class="pop-title">🍳 {escape(idea)}</div>'
+         f'<div class="pop-head">You need</div><div class="pop-body">{escape(ing)}</div>'
+         f'<div class="pop-head">How</div><div class="pop-body">{escape(how)}</div>')
+    if st.button("Close", type="primary", width="stretch", key="close_recipe"):
+        st.rerun()
+
+
+def meals_for(x):
+    """Split the day into meals. Small leftovers of a food are moved into the meal where it is mainly eaten,
+    so every food of 20 g or more appears in a meal and only tea, coffee and tiny amounts are left as extras."""
+    raw = M.split_into_meals(x, p["meals_per_day"], min_grams=0)
+    per = {}
+    for o, its in raw.items():
+        for g, gr in its:
+            per.setdefault(g, {})[o] = gr
+    out = {o: [] for o in raw}
+    for g, by in per.items():
+        total = sum(by.values())
+        if g in HIDE_IN_MEALS or total < 20:
+            continue
+        keep = {o: gr for o, gr in by.items() if gr >= 20} or {max(by, key=by.get): 0.0}
+        main = max(keep, key=lambda o: by[o])
+        keep[main] += total - sum(keep.values())
+        for o, gr in keep.items():
+            out[o].append((g, gr))
+    return {o: sorted(its, key=lambda t: -t[1]) for o, its in out.items()}
+
+
+def money(v):
+    return f"{100 * v:.0f}p" if v < 1 else f"£{v:.2f}"
+
+
+def item_cost(g, grams):
+    """Estimated cost of the amount eaten: grams x average UK price per 100 g, rolled forward for inflation."""
+    return grams / 100 * float(M.price(p["scenario"])[M.groups.index(g)])
+
+
+def food_row(g, grams):
+    hint = portion_hint(g)
+    extra = f'<div class="hint">{escape(hint)}</div>' if hint else ""
+    cost = item_cost(g, grams)
+    return (f'<div class="item"><div class="ic">{M.icon(g)}</div><div style="flex:1"><div class="nm">{escape(friendly(g))}</div>'
+            f'<div class="am">{escape(amount_text(g, grams))}</div>{extra}</div>'
+            f'<div class="price">≈ {money(cost)}</div></div>')
 
 
 def day_plan(d):
@@ -462,6 +608,8 @@ if nav == PAGES[0]:
     n_d = sum(bool(d_t[t]) for t in SHOWN_T)
     html(f'<div class="hero"><div class="small">This day\'s food costs about</div><div class="big">£{D["cost"]:.2f}</div>'
          f'<div class="small">{saving} · your budget is £{D["budget"]:.2f} a day</div></div>')
+    tips = [t for b in (D["binding"] or SHOWN_T) for t in TIPS.get(b, [])] or [t for v in TIPS.values() for t in v]
+    html(f'<div class="tip">💡 <b>Tip of the day:</b> {escape(tips[day.toordinal() % len(tips)])}</div>')
     prev = day_plan(day - timedelta(days=1))
     new_today = [g for j, g in enumerate(M.groups) if D["x"][j] * 100 >= 30 and prev["x"][j] * 100 < 15
                  and g not in ("Other: Tea, coffee and water", "Other foods")]
@@ -475,27 +623,75 @@ if nav == PAGES[0]:
                  "less, go to **💷 Money** to see a cheaper healthy day, or change your budget in **👤 Me**.")
     html(f'<div class="card"><div class="tag" style="color:#1B5E20">Healthy eating goals: {n_d} of {len(SHOWN_T)} met</div>'
          + goal_pills(d_t) + '</div>')
-    meals = M.split_into_meals(D["x"], p["meals_per_day"], min_grams=20)
-    lines = [f"Meal plan for {day:%A %d %B %Y}", ""]
-    for occ in [o for o in OCCASION_ORDER if o in meals]:
-        items = meals[occ][:6]
-        rows = "".join(f'<div class="item"><div class="ic">{M.icon(g)}</div><div><div class="nm">{escape(friendly(g))}</div>'
-                       f'<div class="am">{escape(amount_text(g, grams))}</div></div></div>' for g, grams in items)
+    meals = meals_for(D["x"])
+    html('<div class="how">🍽️ <b>How to read your plan:</b> each meal lists <b>everything to eat at that meal</b>. '
+         'Have all of it, in the amounts shown. The amounts are already small, so together they make one normal meal, '
+         'not one meal each. A portion is explained under each food, and "g" means grams.</div>')
+    lines = [f"Meal plan for {day:%A %d %B %Y}", "Have everything listed under each meal, in the amounts shown.", ""]
+    shown_total = 0.0
+    for k_occ, occ in enumerate([o for o in OCCASION_ORDER if o in meals]):
+        items = meals[occ]
         idea = meal_idea(items, day)
-        idea_html = f'<div class="idea">🍳 <b>Idea:</b> {escape(idea)}</div>' if idea else ""
-        html(f'<div class="card"><div class="tag" style="color:#1B5E20">{MEAL_ICON.get(occ, "🍽️")} {occ}</div>'
-             f'{rows or "<div class=muted>A drink or a light snack</div>"}{idea_html}</div>')
-        lines += [occ.upper()] + [f"  - {friendly(g)}: {amount_text(g, grams)}" for g, grams in items] + ([f"  Idea: {idea}"] if idea else []) + [""]
+        with st.container(key=f"meal_{k_occ}"):
+            lead = f'<div class="muted" style="margin-bottom:.2rem">Have all of these at {occ.lower()}:</div>' if len(items) > 1 else ""
+            html(f'<div class="tag" style="color:#1B5E20">{MEAL_ICON.get(occ, "🍽️")} {occ}</div>{lead}'
+                 + ("" if items else "<div class=muted>A drink or a light snack</div>"))
+            for k_g, (g, grams) in enumerate(items):
+                html(food_row(g, grams))
+                inside = whats_in(g)
+                if inside and st.button("ⓘ What is in it?", key=f"in_{k_occ}_{k_g}", type="tertiary"):
+                    whats_in_popup(friendly(g), M.icon(g), inside)
+            meal_total = sum(item_cost(g, grams) for g, grams in items)
+            shown_total += meal_total
+            if items:
+                html(f'<div class="meal-total"><span>{occ} total</span><span>≈ {money(meal_total)}</span></div>')
+            if idea:
+                ing, how = RECIPES.get(idea, ("", ""))
+                html(f'<div class="idea">🍳 <b>Put it together:</b> {escape(idea)}</div>')
+                if ing and st.button("📖 How to make it", key=f"recipe_{k_occ}", type="tertiary"):
+                    recipe_popup(idea, ing, how)
+        lines += [occ.upper() + " (have all of these)"] + [f"  - {friendly(g)}: {amount_text(g, grams)}, about {money(item_cost(g, grams))}"
+                                                           for g, grams in items] + [f"  Meal total: about {money(meal_total)}"]
+        if idea:
+            ing, how = RECIPES.get(idea, ("", ""))
+            lines += [f"  Idea: {idea}"] + ([f"    You need: {ing}", f"    How: {how}"] if ing else [])
+        lines += [""]
+    extras = max(D["cost"] - shown_total, 0.0)
+    shown_g = {}
+    for o in meals:
+        for g, gr in meals[o]:
+            shown_g[g] = shown_g.get(g, 0.0) + gr
+    left = sorted(((g, 100 * D["x"][j] - shown_g.get(g, 0.0)) for j, g in enumerate(M.groups)), key=lambda t: -item_cost(*t))
+    left = [(g, gr) for g, gr in left if gr >= 1]
+    if left:
+        with st.container(key="meal_extras"):
+            html('<div class="tag" style="color:#1B5E20">☕ Drinks and small extras</div>'
+                 '<div class="muted" style="margin-bottom:.2rem">Small amounts through the day, such as tea and coffee, '
+                 'milk in drinks, spreads and sauces:</div>')
+            html("".join(food_row(g, gr) for g, gr in left))
+            html(f'<div class="meal-total"><span>Extras total</span><span>≈ {money(extras)}</span></div>')
+        lines += ["DRINKS AND SMALL EXTRAS"] + [f"  - {friendly(g)}: {amount_text(g, gr)}, about {money(item_cost(g, gr))}" for g, gr in left]
+        lines += [f"  Extras total: about {money(extras)}", ""]
+    html(f'<div class="card day-total"><div class="meal-total big"><span>Day total</span><span>≈ £{D["cost"]:.2f}</span></div>'
+         f'<div class="muted">Meals above £{shown_total:.2f}'
+         + (f' + drinks and small extras £{extras:.2f}' if extras >= 0.005 else "")
+         + f'. Your budget is £{D["budget"]:.2f} a day.</div>'
+         f'<div class="muted" style="margin-top:.35rem;font-size:.85rem">Costs are estimates for the amount you eat, using average UK '
+         f'supermarket prices (Office for National Statistics) brought up to today for food inflation. What you pay depends on the shop, '
+         f'brand and pack size, and you buy whole packs, so check the 🛒 Shopping list for what to buy.</div></div>')
+    lines += [f"DAY TOTAL: about £{D['cost']:.2f} (budget £{D['budget']:.2f})", ""]
+    with st.expander("📏 What is a portion?"):
+        st.write("A portion is a normal serving. You don't need scales: use these as a guide. "
+                 "**g** means grams. 1,000 grams is 1 kilogram, so 80 g of fruit is about one apple.")
+        st.table(pd.DataFrame(PORTION_GUIDE, columns=["Food", "1 portion", "Looks like"]).set_index("Food"))
     if not D["all_met"]:
         st.warning("The budget can't quite cover every goal on this day, so the plan gets as close as it can. See **💷 Money**.")
-    tips = [t for b in (D["binding"] or SHOWN_T) for t in TIPS.get(b, [])] or [t for v in TIPS.values() for t in v]
-    html(f'<div class="card">💡 <b>Tip of the day:</b> {escape(tips[day.toordinal() % len(tips)])}</div>')
     st.download_button("⬇️ Save this plan to my phone", "\n".join(lines), file_name=f"meal_plan_{day:%Y-%m-%d}.txt", width="stretch")
     with st.expander("🗓️ Download the whole week"):
         wk = []
         for d_ in week:
-            m_ = M.split_into_meals(day_plan(d_)["x"], p["meals_per_day"], min_grams=20)
-            wk += [f"=== {d_:%A %d %B} ==="] + [f"{o}: " + ", ".join(f"{friendly(g)} ({amount_text(g, gr)})" for g, gr in m_[o][:6])
+            m_ = meals_for(day_plan(d_)["x"])
+            wk += [f"=== {d_:%A %d %B} ==="] + [f"{o}: " + ", ".join(f"{friendly(g)} ({amount_text(g, gr)})" for g, gr in m_[o])
                                                for o in OCCASION_ORDER if o in m_] + [""]
         st.download_button("⬇️ Download 7 day plan", "\n".join(wk), file_name=f"week_plan_{date.today():%Y-%m-%d}.txt", width="stretch")
 
@@ -666,7 +862,8 @@ elif nav == PAGES[2]:
                         st.line_chart(priced.set_index("Date")[["Estimate £", "Paid £"]], height=200, color=["#2E7D32", "#FFA000"])
         else:
             c2.button("💾 Save (needs an account)", disabled=True, width="stretch")
-        st.caption("Estimates use average UK supermarket prices (Office for National Statistics). "
+        st.caption(f"Estimates use average UK supermarket prices (Office for National Statistics, {M.price_date:%B %Y}), "
+                   f"brought up to today with food inflation of about {100 * M.basket_rate:.1f}% a year. "
                    "Amounts are what you eat, so buy a little extra for peel, bones and cooking.")
 
 # ----------------------------------------------------------------------- progress (dashboard + check in)
@@ -758,11 +955,33 @@ elif nav == PAGES[4]:
     missing = [D for D, c in pts if c is None]
     if missing:
         st.caption(f"Changing only {', '.join(map(str, missing))}% of your day isn't enough to meet every goal.")
-    with st.expander("📈 How food prices have changed"):
-        rows = [{"Prices from": SC_LABEL[sc], "Your usual day £": float(R["xh"] @ M.price(sc)),
-                 "Your plan £": float(R["x"] @ M.price(sc))} for sc in ["A", "B", "C"]]
-        st.dataframe(pd.DataFrame(rows).round(2), hide_index=True, width="stretch")
-        st.caption("The same food at average UK prices in 2021, 2023 and 2025 (Office for National Statistics).")
+    st.subheader("📈 Food prices and inflation")
+    html(f'<div class="card">Food prices in the app go up with <b>food inflation of about {100 * M.basket_rate:.1f}% a year</b>. '
+         f'The latest shop prices are from {M.price_date:%B %Y}, so today\'s prices are estimated by adding '
+         f'{M.years_on * 12:.0f} months of inflation (about {100 * (M.budget_factor - 1):.0f}% in total).'
+         '<br><span class="muted">Each food rises at its own rate, worked out from how its price changed in the '
+         'Office for National Statistics data. The typical budget for your income band rises by the same amount; a budget you '
+         'typed in yourself stays as it is.</span></div>')
+    rows = [{"Prices from": SC_LABEL[sc], "Your usual day £": float(R["xh"] @ M.price(sc)),
+             "Your plan £": float(R["x"] @ M.price(sc))} for sc in ["A", "B", "C", "T"]]
+    st.dataframe(pd.DataFrame(rows).round(2), hide_index=True, width="stretch")
+    st.caption("The same food at average UK prices over time (Office for National Statistics). The last row is an estimate.")
+    st.markdown("**What if prices go up more?**")
+    st.caption("Your budget stays the same, prices go up, and the app makes the best plan it can.")
+    with st.spinner("Calculating..."):
+        rise_rows = []
+        for pct in (0, 5, 10, 15, 20):
+            sc = p["scenario"] if pct == 0 else M.price_rise(pct)
+            r_ = M.plan(R["xh"], sc, budget_of(p), p["diet"], p["dislikes"], p["loves"], p["age"],
+                        p.get("liked_groups", []), p.get("excluded_groups", []))
+            met = M.targets_met(r_["plan"], r_["drop_oily"])
+            rise_rows.append({"Prices go up by": "Today" if pct == 0 else f"+{pct}%",
+                              "Your usual day £": r_["usual_cost"], "Best plan £": r_["cost"],
+                              "Goals met": f"{sum(bool(met[t]) for t in SHOWN_T)} of {len(SHOWN_T)}"})
+    st.dataframe(pd.DataFrame(rise_rows).round(2), hide_index=True, width="stretch")
+    lost = [r_ for r_ in rise_rows[1:] if r_["Goals met"] != rise_rows[0]["Goals met"]]
+    st.caption(f"At +{lost[0]['Prices go up by'][1:]} your budget can no longer cover every goal it covers today."
+               if lost else "Your budget still covers the same goals even if prices go up by 20%.")
 
 # ----------------------------------------------------------------------- me (profile + help)
 elif nav == PAGES[5]:
@@ -783,8 +1002,10 @@ elif nav == PAGES[5]:
              'changes that meet the UK\'s healthy eating goals.</p>'
              '<p><b>Why does it keep my favourite foods?</b><br>Big diet changes rarely last. The app changes as little as it can, '
              'and keeps the foods you told us you love.</p>'
-             '<p><b>Where do the prices come from?</b><br>Average UK supermarket prices from the Office for National Statistics. '
-             'Your shop may be a little different, so you can type what you paid in the shopping list.</p>'
+             '<p><b>Where do the prices come from?</b><br>Average UK supermarket prices from the Office for National Statistics, '
+             'brought up to today with food inflation. Your shop may be a little different, so you can type what you paid in the shopping list.</p>'
+             '<p><b>Do I have to eat everything in a meal?</b><br>Yes, each meal lists everything to eat at that meal, in the amounts '
+             'shown. The amounts are small, so together they make one normal meal.</p>'
              '<p><b>Is my information safe?</b><br>As a guest, nothing is saved. With an account, only your answers are kept on this '
              'computer, never your actual pay, and you can delete everything at any time.</p>'
              '<p><b>Is this medical advice?</b><br>No. It\'s a university research prototype. It isn\'t for pregnancy, breastfeeding or '

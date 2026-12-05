@@ -42,7 +42,7 @@ def test_vegetarian_and_dislikes_remove_groups():
     r = M.plan(xh, "C", 5.0, "Vegetarian", ["Fruit"])
     blocked = M.blocked("Vegetarian", ["Fruit"])
     assert np.all(r["x"][blocked] < 1e-4)
-    assert any(M.groups.index(g) for g in groups_for("Fruit", M.G))
+    assert len(groups_for("Fruit", M.G)) > 0
 
 
 def test_no_target_is_broken_that_was_met():
@@ -181,3 +181,48 @@ def test_daily_plans_vary_but_keep_budget():
     assert not np.allclose(days[0]["x"], days[1]["x"], atol=1e-3), "different days should give different plans"
     again = M.plan(xh, "C", 4.5, day_seed=740000)
     assert np.allclose(days[0]["x"], again["x"], atol=1e-4), "the same day should always give the same plan"
+
+
+# ------------------------------------------------------------------ inflation, portions and screening
+def test_inflation_rolls_prices_forward():
+    from datetime import date
+    from model import Model
+    M = Model()
+    M._setup_inflation(today=M.price_date)            # no time passed: today's prices equal the latest prices
+    assert np.allclose(M.price("T"), M.price("C"))
+    M._setup_inflation(today=date(M.price_date.year + 1, M.price_date.month, 1))
+    assert abs(M.budget_factor - (M.AVG @ M.price("T")) / (M.AVG @ M.price("C"))) < 1e-9
+    assert M.S["budgets"]["T"]["1"] == round(M.S["budgets"]["C"]["1"] * M.budget_factor, 2)
+
+
+def test_price_rise_keeps_budget_and_raises_cost():
+    from model import Model
+    M = Model()
+    k = M.price_rise(10)
+    assert np.allclose(M.price(k), 1.10 * M.price("T"))
+    assert M.S["budgets"][k] == M.S["budgets"]["T"]
+
+
+def test_portions_are_plain():
+    from model import Model, amount_text, portion_hint
+    M = Model()
+    for g in M.groups:
+        t = amount_text(g, 120)
+        assert t.endswith(" g)") or t.endswith(" ml)") or t.endswith(" g") or t.endswith(" ml")
+        assert "oatss" not in t and "potatos" not in t
+    fruit = [g for g in M.groups if M.G.loc[g, "component"] == "Fruit"]
+    if fruit:
+        assert "80 g" in portion_hint(fruit[0])
+
+
+def test_screening_no_ends_the_survey(tmp_db):
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(APP_DIR / "app.py"), default_timeout=120)
+    at.session_state["page"] = "auth"
+    at.run()
+    [b for b in at.button if b.label == "Continue as guest"][0].click().run()
+    r = [x for x in at.radio if x.label == "Do the foods match"][0]
+    r.set_value(r.options[2])
+    at.button[0].click().run()
+    assert at.session_state["page"] == "not_for_you"
+    assert not tmp_db.exists()                          # guests are never saved, even when screened out

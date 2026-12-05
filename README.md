@@ -8,11 +8,20 @@ seven UK dietary targets, a do no harm rule for calcium and iron, and a food bud
 
 1. **Welcome** screen with a short animation and safety notice
 2. **Log in, create an account, or continue as a guest.** Guest mode saves nothing.
-3. **Set up survey (4 steps):** age, household size, meals a day; take home pay or income band, own food
+3. **Set up survey (4 steps):** age, household size, meals a day, and a **screening question** (do the foods in
+   the app match what you usually eat?). Anyone who answers "No, I mostly eat other foods" is thanked and leaves
+   the study, because the app can only plan with the NDNS food groups; take home pay or income band, own food
    spend, price year; diet type, allergens, foods loved and disliked; a usual day (6 sliders)
 4. **Plan:** cost now vs plan vs budget, the 7 targets, eat more / eat less in portions, why, example products
-5. **Meals:** the plan split into the number of meals the user eats, using when women in the study eat each food
-6. **What healthy costs:** the user's own cost curve (cost against how much of the day changes)
+5. **Meals:** the plan split into the number of meals the user eats, using when women in the study eat each food.
+   Each meal says to have **all** the foods listed. Every food shows its amount in portions and grams (ml for
+   drinks), what one portion looks like (for example "1 apple"), and what is in mixed foods like soup. Meal ideas
+   come with a short recipe, and a "What is a portion?" table explains the sizes.
+6. **What healthy costs:** the user's own cost curve (cost against how much of the day changes), and
+   **food inflation**: prices are rolled forward from the latest ONS prices (January 2025) to today, each food at its
+   own yearly rate from the 2023 to 2025 ONS prices, and a "what if prices go up 5 to 20%" table shows the plan cost
+   and goals met with the budget held still. To use the latest official rate instead, add
+   `"food_inflation_pct": 4.5` (for example) to `data/settings.json`.
 7. **Track** (accounts only): tick the swaps managed each day, record spend, see two week progress; swaps
    that are rarely managed are flagged
 8. **Profile:** edit answers, log out, delete account
@@ -46,9 +55,9 @@ cd path\to\dissertiondata\app
 pytest -q
 ```
 
-Nine tests check the budget and energy limits, vegetarian and dislikes, meal splitting, income bands,
-allergen filtering, password hashing, that pay is never stored, account deletion, and both journeys
-(guest and account) end to end.
+Fourteen tests check the budget and energy limits, vegetarian and dislikes, meal splitting, income bands,
+allergen filtering, password hashing, that pay is never stored, account deletion, both journeys
+(guest and account) end to end, food inflation, price rises, portion wording and the screening question.
 
 ## Use it on a phone
 
