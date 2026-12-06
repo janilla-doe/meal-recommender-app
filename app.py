@@ -100,7 +100,14 @@ div[class*="st-key-meal_"] div[class*="st-key-recipe_"] .stButton button, div[cl
 .meal-total {display: flex; justify-content: space-between; font-weight: 800; color: #1B5E20; border-top: 1px solid #E3ECE3;
     padding-top: .45rem; margin-top: .2rem;}
 .meal-total.big {font-size: 1.15rem; border-top: none; padding-top: 0;}
+.spent-line {display: flex; justify-content: space-between; font-weight: 800; color: #8D6E00; margin-top: .25rem;}
+.tiny-row {display: flex; justify-content: space-between; gap: .6rem; padding: .3rem 0; border-bottom: 1px dashed #EDF2ED; font-size: .95rem;}
+div[class*="st-key-spend_"] .stButton button {background: #FFF3E0 !important; color: #8D4E00 !important;}
+div[class*="st-key-meal_"] div[class*="st-key-spend_"] .stButton {margin-left: 0;}
+div[class*="st-key-meal_"] div[class*="st-key-tiny_list"] .stButton {margin-left: 2.7rem;}
 .tip {background: #FFF8E1; border: 1px solid #FFE9A8; border-radius: 16px; padding: .75rem 1rem; margin: .2rem 0 .8rem; font-size: .97rem;}
+div[data-testid="stDialog"] {padding: 1rem !important;}
+div[data-testid="stDialog"] > div {margin: auto !important;}
 .pop-title {font-size: 1.25rem; font-weight: 800; color: #1B5E20; margin-bottom: .5rem;}
 .pop-head {font-weight: 800; margin-top: .7rem; color: #1B5E20;}
 .pop-body {font-size: 1rem; line-height: 1.5;}
@@ -413,15 +420,38 @@ TIPS = {
                                "Mackerel pâté on toast is a quick, cheap oily fish lunch."],
 }
 # simple meal ideas: if both kinds of food are in a meal, suggest the dish
-IDEAS = [({"Potatoes"}, {"Vegetables"}, "Jacket potato with beans or veg"),
-         ({"Breakfast cereals"}, {"Fruit"}, "Porridge or cereal topped with fruit"),
-         ({"Bread"}, {"Eggs"}, "Eggs on wholemeal toast"),
-         ({"Bread"}, {"Fish"}, "Sardines or mackerel on toast"),
-         ({"Rice, pasta and grains"}, {"Vegetables"}, "Pasta or rice with a tomato and veg sauce"),
-         ({"Poultry"}, {"Vegetables"}, "Chicken and veg traybake"),
-         ({"Vegetables"}, {"Bread"}, "Soup with a wholemeal roll"),
-         ({"Potatoes"}, {"Fish"}, "Fish with potatoes and peas"),
-         ({"Bread"}, {"Dairy"}, "Cheese and salad sandwich on wholemeal")]
+# meal ideas: (foods needed, other foods needed or None, idea, meals it suits); B = breakfast, M = lunch or evening meal,
+# S = snack. Two food matches are preferred to one, so the idea uses as much of the meal as possible.
+IDEAS = [
+    ({"Breakfast cereals"}, {"Fruit"}, "Porridge or cereal topped with fruit", "B"),
+    ({"Bread"}, {"Eggs"}, "Eggs on wholemeal toast", "BM"),
+    ({"Dairy"}, {"Fruit"}, "Yogurt with fruit", "BS"),
+    ({"Breakfast cereals"}, None, "Bowl of cereal with milk", "B"),
+    ({"Bread"}, None, "Wholemeal toast with a thin spread", "B"),
+    ({"Potatoes"}, {"Vegetables", "Nuts, seeds and meat alternatives"}, "Jacket potato with beans or veg", "M"),
+    ({"Bread"}, {"Fish"}, "Sardines or mackerel on toast", "M"),
+    ({"Rice, pasta and grains"}, {"Poultry"}, "Chicken and veg stir fry with rice", "M"),
+    ({"Rice, pasta and grains"}, {"Red and processed meat"}, "Spaghetti bolognese with lentils", "M"),
+    ({"Rice, pasta and grains"}, {"Vegetables"}, "Pasta or rice with a tomato and veg sauce", "M"),
+    ({"Poultry"}, {"Vegetables", "Potatoes"}, "Chicken and veg traybake", "M"),
+    ({"Potatoes"}, {"Fish"}, "Fish with potatoes and peas", "M"),
+    ({"Potatoes"}, {"Pies, burgers and sausages", "Red and processed meat"}, "Sausage and mash with veg", "M"),
+    ({"Sandwiches"}, {"Fruit", "Potatoes", "Vegetables"}, "Sandwich with salad and a piece of fruit", "M"),
+    ({"Vegetables"}, {"Bread"}, "Soup with a wholemeal roll", "M"),
+    ({"Eggs"}, {"Vegetables", "Potatoes"}, "Vegetable omelette", "BM"),
+    ({"Nuts, seeds and meat alternatives"}, {"Bread"}, "Beans on wholemeal toast", "BM"),
+    ({"Bread"}, {"Dairy"}, "Cheese and salad sandwich on wholemeal", "M"),
+    ({"Sandwiches"}, None, "Sandwich with salad and a piece of fruit", "M"),
+    ({"Potatoes"}, None, "Jacket potato with beans or veg", "M"),
+    ({"Rice, pasta and grains"}, None, "Pasta or rice with a tomato and veg sauce", "M"),
+    ({"Poultry"}, None, "Chicken and veg traybake", "M"),
+    ({"Fish"}, None, "Fish with potatoes and peas", "M"),
+    ({"Vegetables"}, None, "Soup with a wholemeal roll", "M"),
+    ({"Eggs"}, None, "Vegetable omelette", "BM"),
+    ({"Fruit"}, None, "Fruit with a small pot of yogurt", "S"),
+]
+OCC_KIND = {"Early snack": "S", "Breakfast": "B", "Morning snack": "S", "Lunch": "M",
+            "Afternoon snack": "S", "Evening meal": "M", "Late snack": "S"}
 
 
 def plain(t):
@@ -433,9 +463,14 @@ def tip_for_today():
     return pool[date.today().toordinal() % len(pool)]
 
 
-def meal_idea(items, day=None):
+def meal_idea(items, day=None, occ="Lunch", used=()):
+    """A simple dish that uses foods from this meal, suited to the time of day."""
     comps = {M.G.loc[g, "component"] for g, _ in items if g in M.G.index}
-    matches = [idea for a, b, idea in IDEAS if comps & a and comps & b]
+    kind = OCC_KIND.get(occ, "M")
+    fits = [(a, b_, idea) for a, b_, idea, when in IDEAS if kind in when and comps & a]
+    two = list(dict.fromkeys(idea for a, b_, idea in fits if b_ and comps & b_))
+    one = list(dict.fromkeys(idea for a, b_, idea in fits if b_ is None))
+    matches = [m for m in two if m not in used] or [m for m in one if m not in used] or two or one
     if not matches:
         return None
     return matches[(day.toordinal() if day else 0) % len(matches)]
@@ -460,6 +495,29 @@ RECIPES = {  # idea: (what you need, how to make it); simple, cheap, about 2 ser
                                    "and serve with the rolls."),
     "Fish with potatoes and peas": ("2 fish fillets (fresh or frozen), 3 potatoes, 2 handfuls of frozen peas.",
                                     "Boil the potatoes for 15 to 20 minutes. Bake the fish at 200°C for 15 to 20 minutes. Boil the peas for 3 minutes."),
+    "Bowl of cereal with milk": ("A small bowl of wholegrain cereal (about 30 g), 150 ml semi skimmed milk.",
+                                 "Pour the milk over the cereal. Choose one with less sugar, and add fruit if you have it."),
+    "Wholemeal toast with a thin spread": ("2 slices of wholemeal bread, a thin layer of spread, or peanut butter for something more filling.",
+                                           "Toast the bread and spread thinly."),
+    "Yogurt with fruit": ("1 small pot of plain or low sugar yogurt, a handful of fruit (fresh, frozen or tinned in juice).",
+                          "Spoon the yogurt into a bowl and add the fruit on top."),
+    "Fruit with a small pot of yogurt": ("1 piece of fruit, 1 small pot of plain or low sugar yogurt.",
+                                         "Slice the fruit into the yogurt, or have them side by side."),
+    "Chicken and veg stir fry with rice": ("2 chicken thighs or 1 breast, 2 handfuls of frozen stir fry veg, 150 g rice, 1 tablespoon of soy sauce, 1 tablespoon of oil.",
+                                           "Cook the rice. Slice the chicken and fry in the oil for 6 to 8 minutes until cooked through, add the veg for 3 to 4 minutes, "
+                                           "then stir in the soy sauce and serve on the rice."),
+    "Spaghetti bolognese with lentils": ("250 g beef mince, 1 tin of lentils (drained), 1 onion, 1 carrot, 1 tin of chopped tomatoes, 200 g spaghetti.",
+                                         "Brown the mince with the chopped onion and grated carrot, add the tomatoes and lentils and simmer for 15 minutes. "
+                                         "Serve with the cooked spaghetti. The lentils make the mince go further."),
+    "Sausage and mash with veg": ("4 sausages (lower fat if you can), 3 potatoes, a splash of milk, 2 handfuls of frozen peas or carrots.",
+                                  "Grill or bake the sausages for about 20 minutes. Boil the potatoes for 15 to 20 minutes and mash with the milk. "
+                                  "Boil the veg for 3 to 5 minutes."),
+    "Sandwich with salad and a piece of fruit": ("2 slices of wholemeal bread, a filling such as ham, chicken, tuna, egg or cheese, lettuce and tomato, and 1 piece of fruit.",
+                                                 "Fill the bread with the filling and salad. Have the fruit on the side or after."),
+    "Vegetable omelette": ("2 eggs, a handful of chopped veg such as onion, pepper, mushrooms or spinach, a little oil.",
+                           "Soften the veg in the oil for 3 minutes, pour in the beaten eggs and cook gently for 3 to 4 minutes until set."),
+    "Beans on wholemeal toast": ("1 tin of baked beans (reduced salt and sugar), 2 slices of wholemeal bread.",
+                                 "Heat the beans in a pan or microwave for 2 to 3 minutes and pour over the toast."),
     "Cheese and salad sandwich on wholemeal": ("2 slices of wholemeal bread, a matchbox size piece of cheese, lettuce, tomato and cucumber.",
                                                "Slice the cheese and salad and put them between the bread."),
 }
@@ -518,6 +576,8 @@ def meals_for(x):
 
 
 def money(v):
+    if v < 0.01:
+        return "under 1p"
     return f"{100 * v:.0f}p" if v < 1 else f"£{v:.2f}"
 
 
@@ -526,13 +586,59 @@ def item_cost(g, grams):
     return grams / 100 * float(M.price(p["scenario"])[M.groups.index(g)])
 
 
+def spent_for(day):
+    """What the user said she spent on each meal that day. Guests: this session only, never saved."""
+    if is_account():
+        return db.get_meal_spend(ss.user_id, day.isoformat())
+    return ss.setdefault("guest_spend", {}).get(day.isoformat(), {})
+
+
+def set_spent(day, occ, amount):
+    if is_account():
+        db.save_meal_spend(ss.user_id, day.isoformat(), occ, amount)
+    else:
+        d_ = ss.setdefault("guest_spend", {}).setdefault(day.isoformat(), {})
+        if amount is None:
+            d_.pop(occ, None)
+        else:
+            d_[occ] = amount
+
+
+@st.dialog("What did you spend?")
+def spend_popup(day, occ, estimate, current):
+    html(f'<div class="pop-title">{MEAL_ICON.get(occ, "🍽️")} {occ}, {day:%A %d %B}</div>'
+         f'<div class="pop-body">Our estimate for your {occ.lower()} is <b>£{estimate:.2f}</b>. Roughly how much did '
+         f'<b>your own portion</b> cost? Count only what you ate, not the whole household.</div>')
+    amount = st.number_input("Amount (£)", min_value=0.0, max_value=50.0, value=float(current if current is not None else round(estimate, 2)),
+                             step=0.10, format="%.2f", key=f"sp_in_{occ}")
+    if not is_account():
+        st.caption("👤 Guest mode: this is kept only until you close the page.")
+    c1, c2 = st.columns(2)
+    if current is not None and c1.button("Remove", width="stretch", key="sp_clear"):
+        set_spent(day, occ, None)
+        st.rerun()
+    if c2.button("Save", type="primary", width="stretch", key="sp_save"):
+        set_spent(day, occ, float(amount))
+        st.rerun()
+
+
+@st.dialog("Small extras")
+def tiny_popup(rows):
+    html('<div class="pop-body" style="margin-bottom:.5rem">These are very small amounts left over from the day\'s plan, '
+         'each costing under 5p. They are counted in the day total.</div>'
+         + "".join(f'<div class="tiny-row"><span>{M.icon(g)} {escape(friendly(g))} · {escape(amount_text(g, gr))}</span>'
+                   f'<span>{money(item_cost(g, gr))}</span></div>' for g, gr in rows))
+    if st.button("Close", type="primary", width="stretch", key="close_tiny"):
+        st.rerun()
+
+
 def food_row(g, grams):
     hint = portion_hint(g)
     extra = f'<div class="hint">{escape(hint)}</div>' if hint else ""
     cost = item_cost(g, grams)
     return (f'<div class="item"><div class="ic">{M.icon(g)}</div><div style="flex:1"><div class="nm">{escape(friendly(g))}</div>'
             f'<div class="am">{escape(amount_text(g, grams))}</div>{extra}</div>'
-            f'<div class="price">≈ {money(cost)}</div></div>')
+            f'<div class="price">{"" if cost < 0.01 else "≈ "}{money(cost)}</div></div>')
 
 
 def day_plan(d):
@@ -629,9 +735,13 @@ if nav == PAGES[0]:
          'not one meal each. A portion is explained under each food, and "g" means grams.</div>')
     lines = [f"Meal plan for {day:%A %d %B %Y}", "Have everything listed under each meal, in the amounts shown.", ""]
     shown_total = 0.0
+    used_ideas = set()
+    spent = spent_for(day)
+    meal_est = {}
     for k_occ, occ in enumerate([o for o in OCCASION_ORDER if o in meals]):
         items = meals[occ]
-        idea = meal_idea(items, day)
+        idea = meal_idea(items, day, occ, used_ideas)
+        used_ideas.add(idea)
         with st.container(key=f"meal_{k_occ}"):
             lead = f'<div class="muted" style="margin-bottom:.2rem">Have all of these at {occ.lower()}:</div>' if len(items) > 1 else ""
             html(f'<div class="tag" style="color:#1B5E20">{MEAL_ICON.get(occ, "🍽️")} {occ}</div>{lead}'
@@ -643,8 +753,18 @@ if nav == PAGES[0]:
                     whats_in_popup(friendly(g), M.icon(g), inside)
             meal_total = sum(item_cost(g, grams) for g, grams in items)
             shown_total += meal_total
+            meal_est[occ] = meal_total
             if items:
                 html(f'<div class="meal-total"><span>{occ} total</span><span>≈ {money(meal_total)}</span></div>')
+                paid = spent.get(occ)
+                if paid is not None:
+                    gap = paid - meal_total
+                    word = "more than" if gap > 0.005 else ("less than" if gap < -0.005 else "the same as")
+                    html(f'<div class="spent-line"><span>✏️ You spent</span><span>£{paid:.2f}</span></div>'
+                         f'<div class="muted" style="font-size:.85rem;text-align:right">'
+                         + (f'{money(abs(gap))} {word} the estimate' if word != "the same as" else "the same as the estimate") + '</div>')
+                if st.button("✏️ Change what I spent" if paid is not None else "✏️ What I spent", key=f"spend_{k_occ}", type="tertiary"):
+                    spend_popup(day, occ, meal_total, paid)
             if idea:
                 ing, how = RECIPES.get(idea, ("", ""))
                 html(f'<div class="idea">🍳 <b>Put it together:</b> {escape(idea)}</div>')
@@ -668,7 +788,16 @@ if nav == PAGES[0]:
             html('<div class="tag" style="color:#1B5E20">☕ Drinks and small extras</div>'
                  '<div class="muted" style="margin-bottom:.2rem">Small amounts through the day, such as tea and coffee, '
                  'milk in drinks, spreads and sauces:</div>')
-            html("".join(food_row(g, gr) for g, gr in left))
+            big = [(g, gr) for g, gr in left if item_cost(g, gr) >= 0.05]
+            tiny = [(g, gr) for g, gr in left if item_cost(g, gr) < 0.05]
+            html("".join(food_row(g, gr) for g, gr in big))
+            if tiny:
+                tiny_cost = sum(item_cost(g, gr) for g, gr in tiny)
+                html(f'<div class="item"><div class="ic">🧂</div><div style="flex:1"><div class="nm">{len(tiny)} other small amounts</div>'
+                     f'<div class="am">each under 5p, such as {escape(", ".join(friendly(g).lower() for g, _ in tiny[:3]))}</div></div>'
+                     f'<div class="price">≈ {money(tiny_cost)}</div></div>')
+                if st.button("ⓘ See them", key="tiny_list", type="tertiary"):
+                    tiny_popup(tiny)
             html(f'<div class="meal-total"><span>Extras total</span><span>≈ {money(extras)}</span></div>')
         lines += ["DRINKS AND SMALL EXTRAS"] + [f"  - {friendly(g)}: {amount_text(g, gr)}, about {money(item_cost(g, gr))}" for g, gr in left]
         lines += [f"  Extras total: about {money(extras)}", ""]
@@ -679,6 +808,17 @@ if nav == PAGES[0]:
          f'<div class="muted" style="margin-top:.35rem;font-size:.85rem">Costs are estimates for the amount you eat, using average UK '
          f'supermarket prices (Office for National Statistics) brought up to today for food inflation. What you pay depends on the shop, '
          f'brand and pack size, and you buy whole packs, so check the 🛒 Shopping list for what to buy.</div></div>')
+    if spent:
+        paid_total = sum(spent.values())
+        est_for = sum(meal_est.get(o, 0.0) for o in spent)
+        gap = paid_total - est_for
+        word = "more than" if gap > 0.005 else ("less than" if gap < -0.005 else "the same as")
+        html(f'<div class="card"><div class="meal-total big"><span>✏️ You spent</span><span>£{paid_total:.2f}</span></div>'
+             f'<div class="muted">On {len(spent)} meal{"s" if len(spent) > 1 else ""} '
+             f'({", ".join(o.lower() for o in OCCASION_ORDER if o in spent)}), against an estimate of £{est_for:.2f}: '
+             + (f'<b>{money(abs(gap))} {word}</b> our estimate.' if word != "the same as" else "the same as our estimate.")
+             + ('' if is_account() else ' <br>👤 Guest mode: this is not saved.') + '</div></div>')
+        lines += [f"YOU SPENT: £{paid_total:.2f} on {len(spent)} meals (estimate £{est_for:.2f})"]
     lines += [f"DAY TOTAL: about £{D['cost']:.2f} (budget £{D['budget']:.2f})", ""]
     with st.expander("📏 What is a portion?"):
         st.write("A portion is a normal serving. You don't need scales: use these as a guide. "

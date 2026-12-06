@@ -35,6 +35,9 @@ def init():
         CREATE TABLE IF NOT EXISTS shopping (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
                                              saved_on TEXT NOT NULL, days INTEGER NOT NULL, items TEXT NOT NULL,
                                              predicted REAL NOT NULL, actual REAL);
+        CREATE TABLE IF NOT EXISTS meal_spend (user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+                                               day TEXT NOT NULL, meal TEXT NOT NULL, amount REAL NOT NULL,
+                                               PRIMARY KEY (user_id, day, meal));
         CREATE TABLE IF NOT EXISTS spend (user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
                                           day TEXT NOT NULL, amount REAL NOT NULL, PRIMARY KEY (user_id, day));
         """)
@@ -101,6 +104,28 @@ def save_checkin(user_id, day, results, amount=None):
         if amount is not None:
             con.execute("INSERT INTO spend VALUES (?, ?, ?) ON CONFLICT(user_id, day) DO UPDATE SET amount = excluded.amount",
                         (user_id, day, float(amount)))
+
+
+def save_meal_spend(user_id, day, meal, amount):
+    """What the user actually spent on one meal (her own share). None clears it. The day's total is kept in spend."""
+    with _conn() as con:
+        if amount is None:
+            con.execute("DELETE FROM meal_spend WHERE user_id = ? AND day = ? AND meal = ?", (user_id, day, meal))
+        else:
+            con.execute("INSERT INTO meal_spend VALUES (?, ?, ?, ?) ON CONFLICT(user_id, day, meal) DO UPDATE SET amount = excluded.amount",
+                        (user_id, day, meal, float(amount)))
+        total = con.execute("SELECT SUM(amount) FROM meal_spend WHERE user_id = ? AND day = ?", (user_id, day)).fetchone()[0]
+        if total is None:
+            con.execute("DELETE FROM spend WHERE user_id = ? AND day = ?", (user_id, day))
+        else:
+            con.execute("INSERT INTO spend VALUES (?, ?, ?) ON CONFLICT(user_id, day) DO UPDATE SET amount = excluded.amount",
+                        (user_id, day, float(total)))
+
+
+def get_meal_spend(user_id, day):
+    with _conn() as con:
+        rows = con.execute("SELECT meal, amount FROM meal_spend WHERE user_id = ? AND day = ?", (user_id, day)).fetchall()
+    return {m: a for m, a in rows}
 
 
 def history(user_id, days=14):

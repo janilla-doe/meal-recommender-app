@@ -65,7 +65,7 @@ PORTION_BY_NAME = [
     (r"soup", (250, "bowl", "1 medium bowl, about a mug and a half")),
     (r"cheese", (30, "portion", "a piece about the size of a matchbox")),
     (r"yogurt|yoghurt|fromage", (125, "pot", "1 small pot")),
-    (r"milk", (200, "glass", "1 glass or a mug")),
+    (r"milk(?!-based)", (200, "glass", "1 glass or a mug")),
     (r"butter|spread|margarine|\boils?\b", (10, "portion", "about 2 level teaspoons")),
     (r"porridge", (40, "bowl", "4 tablespoons of dry oats")),
     (r"beans|lentil|chickpea|pulse", (80, "portion", "3 heaped tablespoons")),
@@ -121,6 +121,8 @@ WHATS_IN = [
 def portion_of(group):
     """(grams, unit, what it looks like) for one portion of a food group, or None."""
     name, kind = group.lower(), _TYPE_OF.get(group)
+    if group == "Other foods":
+        return None
     by_name = None
     if kind not in ("Sandwiches", "Pizza", "Pies, burgers and sausages"):
         by_name = next((val for pat, val in PORTION_BY_NAME if re.search(pat, name)), None)
@@ -134,8 +136,10 @@ def portion_of(group):
 
 def weight_unit(group):
     """Drinks are measured in ml, everything else in g."""
-    return "ml" if (_TYPE_OF.get(group) == "Drinks" or re.search(r"milk\b|juice|smoothie", group.lower())) \
-        and not re.search(r"chocolate|cheese|yogurt", group.lower()) else "g"
+    name = group.lower()
+    if group == "Other foods" or re.search(r"chocolate|cheese|yogurt|pudding|milk-based", name):
+        return "g"
+    return "ml" if (_TYPE_OF.get(group) == "Drinks" or re.search(r"milk\b|juice|smoothie", name)) else "g"
 
 
 def plural(unit):
