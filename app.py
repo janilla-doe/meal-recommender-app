@@ -93,18 +93,16 @@ div[class*="st-key-meal_"] [data-testid="stElementContainer"] {margin: 0 !import
 div[class*="st-key-meal_"] .stButton {margin: 0 0 .2rem 2.7rem;}
 div[class*="st-key-meal_"] .stButton button {padding: .1rem .7rem !important; min-height: 0 !important; color: #2E7D32 !important;
     background: #F1F8E9 !important; border-radius: 999px !important; font-weight: 700 !important; font-size: .88rem !important;}
-div[class*="st-key-meal_"] div[class*="st-key-recipe_"] .stButton, div[class*="st-key-meal_"] .stButton:has(div[class*="st-key-recipe_"]) {margin-left: .7rem;}
-div[class*="st-key-meal_"] div[class*="st-key-recipe_"] .stButton button, div[class*="st-key-meal_"] div[class*="st-key-recipe_"] button {
-    background: #FFE9A8 !important; color: #6D5200 !important;}
-.item .price {font-weight: 800; color: #1B5E20; white-space: nowrap; font-size: .95rem; align-self: flex-start; padding-top: .1rem;}
-.meal-total {display: flex; justify-content: space-between; font-weight: 800; color: #1B5E20; border-top: 1px solid #E3ECE3;
-    padding-top: .45rem; margin-top: .2rem;}
-.meal-total.big {font-size: 1.15rem; border-top: none; padding-top: 0;}
-.spent-line {display: flex; justify-content: space-between; font-weight: 800; color: #8D6E00; margin-top: .25rem;}
-.tiny-row {display: flex; justify-content: space-between; gap: .6rem; padding: .3rem 0; border-bottom: 1px dashed #EDF2ED; font-size: .95rem;}
-div[class*="st-key-spend_"] .stButton button {background: #FFF3E0 !important; color: #8D4E00 !important;}
-div[class*="st-key-meal_"] div[class*="st-key-spend_"] .stButton {margin-left: 0;}
-div[class*="st-key-meal_"] div[class*="st-key-tiny_list"] .stButton {margin-left: 2.7rem;}
+div[class*="st-key-meal_"] div[class*="st-key-recipe_"] .stButton {margin: -.15rem 0 .2rem 0 !important;}
+div[class*="st-key-meal_"] div[class*="st-key-recipe_"] .stButton button {
+    background: #F9A825 !important; color: #3E2A00 !important; border: none !important; border-radius: 0 0 14px 14px !important;
+    padding: .7rem 1rem !important; min-height: 2.9rem !important; font-size: 1.02rem !important; font-weight: 800 !important;
+    box-shadow: 0 3px 8px rgba(249, 168, 37, .35); transition: background .15s, transform .15s;}
+div[class*="st-key-meal_"] div[class*="st-key-recipe_"] .stButton button:hover {background: #F57F17 !important; color: #fff !important;
+    transform: translateY(-1px);}
+div[class*="st-key-meal_"] div[class*="st-key-recipe_"] .stButton button p {font-size: 1.02rem !important; font-weight: 800 !important;}
+.idea.with-btn {border-radius: 14px 14px 0 0; margin-bottom: 0; padding: .7rem .9rem;}
+.idea-sub {font-size: .82rem; color: #8D6E00; margin-top: .15rem;}
 .tip {background: #FFF8E1; border: 1px solid #FFE9A8; border-radius: 16px; padding: .75rem 1rem; margin: .2rem 0 .8rem; font-size: .97rem;}
 div[data-testid="stDialog"] {padding: 1rem !important;}
 div[data-testid="stDialog"] > div {margin: auto !important;}
@@ -126,7 +124,7 @@ SPLASH_CSS = """
 @keyframes bob {0%, 100% {transform: translateY(0) rotate(0);} 50% {transform: translateY(-12px) rotate(-6deg);}}
 @keyframes spin {to {transform: rotate(360deg);}}
 @keyframes fill {0% {width: 0;} 100% {width: 100%;}}
-.splash {text-align: center; color: #fff; padding: 3rem 0 1rem;}
+.splash {text-align: center; color: #fff; padding: 3rem 0 2.5rem;}
 .splash .food span {display: inline-block; font-size: 2.6rem; margin: 0 .3rem; animation: bob 2.6s ease-in-out infinite;}
 .splash .food span:nth-child(2) {animation-delay: .2s;} .splash .food span:nth-child(3) {animation-delay: .4s;}
 .splash .food span:nth-child(4) {animation-delay: .6s;} .splash .food span:nth-child(5) {animation-delay: .8s;}
@@ -209,8 +207,7 @@ def items_card(title_cls, tag, series):
 if ss.page == "welcome":
     html(SPLASH_CSS)
     html('<div class="splash"><div class="food"><span>🥕</span><span>🍎</span><span>🥦</span><span>🍞</span><span>🐟</span></div>'
-         '<h1>Welcome</h1><p>Healthier food that fits your budget, built around what you already like to eat.</p>'
-         '<div class="bar"><div></div></div></div>')
+         '<h1>Welcome</h1><p>Healthier food that fits your budget, built around what you already like to eat.</p></div>')
     html('<div class="note">🔬 A university research prototype. Not medical or dietetic advice, and '
          '<b>not for use in pregnancy, while breastfeeding</b> or with a medical diet.</div>')
     import time
@@ -767,8 +764,9 @@ if nav == PAGES[0]:
                     spend_popup(day, occ, meal_total, paid)
             if idea:
                 ing, how = RECIPES.get(idea, ("", ""))
-                html(f'<div class="idea">🍳 <b>Put it together:</b> {escape(idea)}</div>')
-                if ing and st.button("📖 How to make it", key=f"recipe_{k_occ}", type="tertiary"):
+                html(f'<div class="idea{" with-btn" if ing else ""}">🍳 <b>Put it together:</b> {escape(idea)}'
+                     + ('<div class="idea-sub">Ingredients and simple steps</div>' if ing else "") + '</div>')
+                if ing and st.button("📖  How to make it  ›", key=f"recipe_{k_occ}", width="stretch"):
                     recipe_popup(idea, ing, how)
         lines += [occ.upper() + " (have all of these)"] + [f"  - {friendly(g)}: {amount_text(g, grams)}, about {money(item_cost(g, grams))}"
                                                            for g, grams in items] + [f"  Meal total: about {money(meal_total)}"]
